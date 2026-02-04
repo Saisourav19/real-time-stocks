@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TrendingUp, TrendingDown, ExternalLink } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { toast } from 'sonner';
 import { SentimentAnalysis } from "./SentimentAnalysis";
 import { SentimentTrendChart } from "./SentimentTrendChart";
 import { SentimentPrediction } from "./SentimentPrediction";
@@ -53,7 +54,7 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
       setLoading(true);
 
       // Fetch latest price
-      const { data: priceSnapshot } = await supabase
+      const { data: priceSnapshot, error: priceErr } = await supabase
         .from("price_snapshots")
         .select("*")
         .eq("symbol", symbol)
@@ -61,15 +62,24 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
         .limit(1)
         .single();
 
-      if (priceSnapshot) {
+      if (priceSnapshot && !priceErr) {
         const metadata = priceSnapshot.metadata as any;
         setPriceData({
           price: priceSnapshot.price,
           change_amount: priceSnapshot.change_amount || 0,
           change_percent: priceSnapshot.change_percent || 0,
-          currency: priceSnapshot.currency || "USD",
-          priceINR: metadata?.priceINR,
+          currency: symbol.endsWith('.NS') ? 'INR' : (priceSnapshot.currency || "USD"),
+          priceINR: metadata?.priceINR || (symbol.endsWith('.NS') ? priceSnapshot.price : undefined),
           priceUSD: metadata?.priceUSD,
+        });
+      } else {
+        // Fallback: Fetch price directly from Edge Function or API if DB is empty
+        console.log("No price snapshot found, using defaults or fetching...");
+        setPriceData({
+          price: 0,
+          change_amount: 0,
+          change_percent: 0,
+          currency: symbol.endsWith('.NS') ? 'INR' : 'USD'
         });
       }
 
@@ -81,8 +91,36 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
         .order("published", { ascending: false })
         .limit(50);
 
-      if (articlesData) {
+      if (articlesData && articlesData.length > 0) {
         setArticles(articlesData);
+      } else {
+        // Auto-fetch if no news exists
+        console.log("No news found locally, triggering fetch...");
+        toast.info(`Fetching fresh news for ${symbol}...`, { duration: 3000 });
+
+        const { data: fetchResult } = await supabase.functions.invoke('fetch-stock-news', {
+          body: { symbol }
+        });
+
+        if (fetchResult?.articles && fetchResult.articles.length > 0) {
+          console.log(`Successfully fetched ${fetchResult.articles.length} articles via Edge Function`);
+          setArticles(fetchResult.articles);
+        } else {
+          // Re-fetch after 2 seconds as a final fallback to allow DB insertion if needed
+          setTimeout(async () => {
+            const { data: refreshed } = await supabase
+              .from("articles")
+              .select("*")
+              .eq("symbol", symbol)
+              .order("published", { ascending: false })
+              .limit(50);
+            if (refreshed && refreshed.length > 0) {
+              setArticles(refreshed);
+            } else if (fetchResult?.strategy === 'none') {
+              toast.error(`No news coverage found for ${symbol}. Using AI models instead.`);
+            }
+          }, 2000);
+        }
       }
 
       setLoading(false);
@@ -108,8 +146,8 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
             price: newData.price,
             change_amount: newData.change_amount || 0,
             change_percent: newData.change_percent || 0,
-            currency: newData.currency || "USD",
-            priceINR: metadata?.priceINR,
+            currency: symbol.endsWith('.NS') ? 'INR' : (newData.currency || "USD"),
+            priceINR: metadata?.priceINR || (symbol.endsWith('.NS') ? newData.price : undefined),
             priceUSD: metadata?.priceUSD,
           });
         }
@@ -157,36 +195,35 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
           <div>
             <h2 className="text-3xl font-bold text-foreground">{symbol}</h2>
             {priceData && (
-              <>
-                <div className="mt-4 space-y-2">
-                  <div className="flex items-baseline gap-4">
-                    <p className="text-4xl font-bold text-foreground">
-                      ${priceData.priceUSD?.toFixed(2) || priceData.price.toFixed(2)}
+              <div className="mt-4 space-y-2">
+                <div className="flex items-baseline gap-4">
+                  <p className="text-4xl font-bold text-foreground">
+                    {priceData.currency === 'INR' ? '₹' : '$'}
+                    {priceData.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                  {(priceData.currency === 'INR' ? priceData.priceUSD : priceData.priceINR) && (
+                    <p className="text-2xl text-muted-foreground">
+                      {priceData.currency === 'INR' ? '$' : '₹'}
+                      {(priceData.currency === 'INR' ? priceData.priceUSD : priceData.priceINR)?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
-                    {priceData.priceINR && (
-                      <p className="text-2xl text-muted-foreground">
-                        ₹{priceData.priceINR.toFixed(2)}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {isPositive ? (
-                      <TrendingUp className="h-5 w-5 text-green-500" />
-                    ) : (
-                      <TrendingDown className="h-5 w-5 text-red-500" />
-                    )}
-                    <span
-                      className={`text-lg font-semibold ${
-                        isPositive ? "text-green-500" : "text-red-500"
-                      }`}
-                    >
-                      {isPositive ? "+" : ""}
-                      {priceData.change_amount.toFixed(2)} ({isPositive ? "+" : ""}
-                      {priceData.change_percent.toFixed(2)}%)
-                    </span>
-                  </div>
+                  )}
                 </div>
-              </>
+                <div className="flex items-center gap-2">
+                  {isPositive ? (
+                    <TrendingUp className="h-5 w-5 text-green-500" />
+                  ) : (
+                    <TrendingDown className="h-5 w-5 text-red-500" />
+                  )}
+                  <span
+                    className={`text-lg font-semibold ${isPositive ? "text-green-500" : "text-red-500"
+                      }`}
+                  >
+                    {isPositive ? "+" : ""}
+                    {priceData.change_amount.toFixed(2)} ({isPositive ? "+" : ""}
+                    {priceData.change_percent.toFixed(2)}%)
+                  </span>
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -245,7 +282,14 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
                       </a>
                       {article.summary && (
                         <p className="text-sm text-muted-foreground mt-2 line-clamp-2">
-                          {article.summary}
+                          {article.summary
+                            .replace(/<[^>]*>/g, '') // Strip standard HTML
+                            .replace(/&lt;[\s\S]*?&gt;/g, '') // Strip escaped HTML (robust version)
+                            .replace(/&amp;/g, '&')
+                            .replace(/&quot;/g, '"')
+                            .replace(/&#39;/g, "'")
+                            .replace(/&nbsp;/g, ' ')
+                            .trim()}
                         </p>
                       )}
                       <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
@@ -254,13 +298,12 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
                         <span>• {new Date(article.published).toLocaleString()}</span>
                         {article.sentiment_label && (
                           <span
-                            className={`font-medium ${
-                              article.sentiment_label === "positive"
-                                ? "text-green-500"
-                                : article.sentiment_label === "negative"
+                            className={`font-medium ${article.sentiment_label === "positive"
+                              ? "text-green-500"
+                              : article.sentiment_label === "negative"
                                 ? "text-red-500"
                                 : "text-yellow-500"
-                            }`}
+                              }`}
                           >
                             • {article.sentiment_label}
                           </span>
@@ -294,6 +337,6 @@ export const StockDetail = ({ symbol }: StockDetailProps) => {
           </TabsContent>
         </Tabs>
       </Card>
-    </div>
+    </div >
   );
 };

@@ -200,12 +200,22 @@ app.post('/api/functions/global-sentiment', async (req, res) => {
 });
 
 app.post('/api/functions/company-sentiment', async (req, res) => {
-  const { company } = req.body;
-  console.log('Company sentiment request:', company);
+  const { ticker } = req.body;
+  console.log('Company sentiment request:', ticker);
   
-  // Mock response
+  // Validate stock symbol format
+  const validFormat = /^[A-Z]{1,5}(\.[A-Z]{1,3})?$/;
+  if (!ticker || !validFormat.test(ticker.toUpperCase())) {
+    return res.status(400).json({
+      error: 'Invalid stock symbol format',
+      message: `"${ticker}" is not a valid stock symbol. Please use proper symbols like AAPL, TCS.NS, or RELIANCE.NS`
+    });
+  }
+  
+  // Mock response for valid symbols only
   res.json({
-    company: company,
+    success: true,
+    company: ticker,
     sentiment: 'positive',
     score: 0.74,
     articles: [

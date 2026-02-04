@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Search, Plus, TrendingUp, BarChart3, Sparkles, ArrowRight } from "lucide-react";
+import { StockSearch } from "@/components/stock/StockSearch";
 import { useToast } from "@/hooks/use-toast";
+import { isValidSymbol } from "@/constants/stocks";
 
 const POPULAR_SYMBOLS = [
   { symbol: 'AAPL', name: 'Apple' },
@@ -18,18 +20,33 @@ const POPULAR_SYMBOLS = [
 ];
 
 const Index = () => {
-  const [searchSymbol, setSearchSymbol] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [watchedSymbols, setWatchedSymbols] = useState<string[]>([]);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const { toast } = useToast();
 
-  const handleAddSymbol = async (symbol?: string) => {
-    const sym = (symbol || searchSymbol.trim()).toUpperCase();
-    
+  // Validate stock symbol format and existence
+  const isValidStockSymbol = (symbol: string): boolean => {
+    return isValidSymbol(symbol);
+  };
+
+  const handleAddSymbol = (symbol: string) => {
+    const sym = symbol.trim().toUpperCase();
+
     if (!sym) {
       toast({
         title: "Error",
         description: "Please enter a stock symbol",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    // Validate stock symbol format and existence against database
+    if (!isValidStockSymbol(sym)) {
+      toast({
+        title: "Invalid Stock",
+        description: `"${sym}" is not found in our supported stock list. Please choose a real stock like AAPL, RELIANCE.NS, or TCS.NS.`,
         variant: "destructive",
       });
       return;
@@ -46,8 +63,12 @@ const Index = () => {
 
     setWatchedSymbols([...watchedSymbols, sym]);
     setSelectedSymbol(sym);
-    setSearchSymbol("");
-    
+    setSearchQuery("");
+    toast({
+      title: "Stock Added",
+      description: `${sym} has been added to your watchlist`,
+    });
+
     toast({
       title: "Symbol added",
       description: `Now tracking ${sym}`,
@@ -80,32 +101,22 @@ const Index = () => {
         </div>
 
         {/* Search Card */}
-        <Card className="hover-lift">
+        <Card className="hover-lift overflow-visible">
           <CardContent className="p-6">
-            <form onSubmit={(e) => { e.preventDefault(); handleAddSymbol(); }} className="flex flex-col md:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-                <Input
-                  type="text"
-                  placeholder="Enter stock symbol (e.g., AAPL, TCS.NS, RELIANCE.NS)"
-                  value={searchSymbol}
-                  onChange={(e) => setSearchSymbol(e.target.value)}
-                  className="pl-10 h-12 text-lg"
-                />
-              </div>
-              <Button type="submit" size="lg" className="gradient-primary text-white gap-2">
-                <Plus className="h-5 w-5" />
-                Add to Watchlist
-              </Button>
-            </form>
-            
+            <StockSearch
+              onSearch={handleAddSymbol}
+              value={searchQuery}
+              onChange={(val) => setSearchQuery(val)}
+              placeholder="Enter stock symbol (e.g., AAPL, TCS.NS, RELIANCE.NS)"
+            />
+
             {/* Popular Symbols */}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">Popular:</span>
               {POPULAR_SYMBOLS.map((item) => (
-                <Badge 
+                <Badge
                   key={item.symbol}
-                  variant="outline" 
+                  variant="outline"
                   className="cursor-pointer hover:bg-primary hover:text-primary-foreground transition-all duration-200"
                   onClick={() => handleAddSymbol(item.symbol)}
                 >
@@ -148,14 +159,14 @@ const Index = () => {
                 </div>
                 <h3 className="text-xl font-semibold mb-2">No Stock Selected</h3>
                 <p className="text-muted-foreground mb-6 max-w-sm">
-                  Add a stock to your watchlist or select one to view detailed sentiment analysis, 
+                  Add a stock to your watchlist or select one to view detailed sentiment analysis,
                   price data, and AI-powered predictions.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {POPULAR_SYMBOLS.slice(0, 3).map((item) => (
-                    <Button 
+                    <Button
                       key={item.symbol}
-                      variant="outline" 
+                      variant="outline"
                       size="sm"
                       className="gap-2"
                       onClick={() => handleAddSymbol(item.symbol)}

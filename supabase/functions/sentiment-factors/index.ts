@@ -67,36 +67,45 @@ async function getAIAnalysis(
   ];
 
   if (!OPENAI_API_KEY) {
-    console.log("No OpenAI key found, using default factors");
-    return defaultFactors;
+    console.warn("No OpenAI key found in environment secrets");
+    return defaultFactors.map(f => ({
+      ...f,
+      impact: 'OpenAI API key missing. Please add it to Supabase Secrets.'
+    }));
   }
 
   try {
-    const articleSummaries = articles.slice(0, 10).map(a => `- ${a.title}`).join('\n');
+    // Increase article context to 20 for better mapping
+    const articleSummaries = articles.slice(0, 20).map(a => `- ${a.title}`).join('\n');
     const marketSummary = JSON.stringify(marketData, null, 2);
 
-    const prompt = `Analyze the sentiment factors for stock ${symbol} based on this real data:
+    const prompt = `Analyze the sentiment factors for the Indian Stock Market based on this data:
     
     Market Data:
     ${marketSummary}
     
-    Recent News:
+    Recent News Headings:
     ${articleSummaries}
 
-    Task: Generate scores (0-100), impact summaries (1 short sentence), and article relevance counts for these 7 categories:
-    1. Global Markets (US/Asian market influence)
-    2. Industry Trends (Sector performance)
-    3. Economic Indicators (Macro factors)
-    4. Social Media (Retail sentiment)
-    5. Analyst Views (Ratings/Targets)
-    6. Foreign Investment (FII/DII flows)
-    7. Corporate Earnings (Financial performance)
+    Task: Distribute these news articles and market data points across these 7 categories. 
+    Calculate a score (0-100), write a 1-sentence impact summary, and count how many of the provided articles specifically relate to each category.
 
-    Return STRICT JSON array:
-    [
-      { "name": "Global Markets", "score": 65, "impact": "Positive cues from US markets", "articles": 2 },
-      ...
-    ]`;
+    Return a JSON object with a "factors" key containing an array of these 7 factors:
+    1. Global Markets (Influence from US/Global cues)
+    2. Industry Trends (Sector specific news)
+    3. Economic Indicators (GDP, Inflation, Interest rates)
+    4. Social Media (Retail investor sentiment)
+    5. Analyst Views (Brokerage ratings, targets)
+    6. Foreign Investment (FII/DII activity)
+    7. Corporate Earnings (Results, guidance)
+
+    Schema:
+    {
+      "factors": [
+        { "name": "Global Markets", "score": 65, "impact": "Positive cues from US markets", "articles": 3 },
+        ...
+      ]
+    }`;
 
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -105,35 +114,44 @@ async function getAIAnalysis(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini", // Fast and efficient
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.2, // Low temperature for consistent JSON
+        model: "gpt-4o-mini",
+        messages: [
+          { role: "system", content: "You are a financial analyst providing structured sentiment data." },
+          { role: "user", content: prompt }
+        ],
+        temperature: 0.1,
         response_format: { type: "json_object" }
       }),
     });
 
     if (!response.ok) {
-      console.error("OpenAI API error:", response.status);
-      return defaultFactors;
+      const errorText = await response.text();
+      console.error("OpenAI API error:", response.status, errorText);
+      return defaultFactors.map(f => ({ ...f, impact: `AI Error: ${response.status}` }));
     }
 
     const data = await response.json();
     const content = data.choices[0].message.content;
     const parsed = JSON.parse(content);
 
-    // Handle cases where AI returns object with key instead of array
-    const factors = Array.isArray(parsed) ? parsed : (parsed.factors || parsed.data || defaultFactors);
+    // Robust parsing for factors array
+    const factors = parsed.factors || (Array.isArray(parsed) ? parsed : null);
+
+    if (!factors) {
+      console.error("AI returned invalid JSON structure:", content);
+      return defaultFactors;
+    }
 
     return factors.map((f: any) => ({
-      name: f.name,
-      score: Math.max(0, Math.min(100, f.score)),
-      impact: f.impact,
-      articles: f.articles || 0
+      name: f.name || 'Unknown',
+      score: Math.max(0, Math.min(100, Number(f.score) || 50)),
+      impact: f.impact || 'No analysis available',
+      articles: Number(f.articles) || 0
     }));
 
   } catch (error) {
     console.error("AI Analysis failed:", error);
-    return defaultFactors;
+    return defaultFactors.map(f => ({ ...f, impact: 'Unexpected analysis error' }));
   }
 }
 
@@ -159,11 +177,52 @@ serve(async (req: Request) => {
     ]);
 
     // 2. Fetch Real News from DB - Get ALL articles for overall market sentiment
-    const { data: articles } = await supabase
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+    let { data: articles, error: fetchError } = await supabase
       .from('articles')
-      .select('title, summary, sentiment_label')
+      .select('title, summary, sentiment_label, published')
+      .gte('published', twentyFourHoursAgo)
       .order('published', { ascending: false })
-      .limit(50); // Increased from 10 to 50 for better market overview
+      .limit(50);
+
+    // Auto-fetch if data is stale or insufficient (less than 5 recent articles)
+    if (!articles || articles.length < 5) {
+      console.log('Insufficient fresh news found. Triggering auto-fetch for market indices...');
+
+      const marketSymbols = ['^NSEI', '^BSESN', 'RELIANCE.NS', 'HDFCBANK.NS'];
+
+      await Promise.all(marketSymbols.map(async (sym) => {
+        try {
+          console.log(`Invoking fetch-stock-news for ${sym}...`);
+          await supabase.functions.invoke('fetch-stock-news', {
+            body: { symbol: sym }
+          });
+        } catch (e) {
+          console.error(`Failed to auto-fetch news for ${sym}:`, e);
+        }
+      }));
+
+      // Re-fetch articles after update
+      const { data: refreshedArticles } = await supabase
+        .from('articles')
+        .select('title, summary, sentiment_label, published')
+        .gte('published', twentyFourHoursAgo)
+        .order('published', { ascending: false })
+        .limit(50);
+
+      articles = refreshedArticles || [];
+    }
+
+    if (!articles || articles.length === 0) {
+      // Fallback to older articles if absolutely nothing new found (prevent crash)
+      const { data: oldArticles } = await supabase
+        .from('articles')
+        .select('title, summary, sentiment_label')
+        .order('published', { ascending: false })
+        .limit(20);
+      articles = oldArticles || [];
+    }
 
     // 3. AI Analysis
     const factors = await getAIAnalysis(

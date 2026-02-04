@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
-import { Globe, TrendingUp, TrendingDown, Loader2, RefreshCw, Newspaper, ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
+import { Globe, TrendingUp, TrendingDown, Loader2, RefreshCw, Newspaper, ArrowUpRight, ArrowDownRight, Minus, BarChart3 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, AreaChart, Area } from 'recharts';
 import { Button } from '@/components/ui/button';
 
@@ -340,4 +340,4 @@ export default function GlobalSentiment() {
 }
 
 // Import missing component
-import { BarChart3 } from 'lucide-react';
+

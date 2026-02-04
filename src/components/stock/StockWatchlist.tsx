@@ -48,7 +48,7 @@ export const StockWatchlist = ({
                 symbol: data.symbol,
                 price: data.price,
                 change_percent: data.change_percent || 0,
-                currency: data.currency || "USD",
+                currency: symbol.endsWith('.NS') ? "INR" : (data.currency || "USD"),
                 name: (data.metadata as any)?.name || symbol,
               },
             }));
@@ -123,8 +123,8 @@ export const StockWatchlist = ({
               key={symbol}
               className={cn(
                 "p-3 rounded-lg cursor-pointer transition-all duration-200 border",
-                isSelected 
-                  ? "bg-primary/10 border-primary/30 shadow-sm" 
+                isSelected
+                  ? "bg-primary/10 border-primary/30 shadow-sm"
                   : "bg-muted/30 border-transparent hover:bg-muted/50 hover:border-border"
               )}
               onClick={() => onSelectSymbol(symbol)}

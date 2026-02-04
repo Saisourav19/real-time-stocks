@@ -56,6 +56,7 @@ export default function SentimentFactors() {
   const [loading, setLoading] = useState(true);
   const [factorData, setFactorData] = useState<FactorData | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [fetchingNews, setFetchingNews] = useState(false);
 
   useEffect(() => {
     fetchFactors();
@@ -100,6 +101,34 @@ export default function SentimentFactors() {
       toast.error(error instanceof Error ? error.message : 'Failed to fetch factors');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchFreshNews = async () => {
+    setFetchingNews(true);
+    try {
+      toast.info('Fetching fresh market news... This will take 1-2 minutes.');
+
+      const symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'HDFCBANK.NS', 'ICICIBANK.NS'];
+      let totalNew = 0;
+
+      for (const symbol of symbols) {
+        const { data, error } = await apiClient.invokeFunction('fetch-stock-news', { symbol });
+        if (!error && data) {
+          totalNew += (data.new || 0);
+        }
+        // Small delay to avoid rate limiting
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+
+      toast.success(`Fetched ${totalNew} new articles! Refreshing analysis...`);
+      // Automatically refresh analysis after fetching news
+      await fetchFactors(true);
+    } catch (err) {
+      console.error('Error fetching news:', err);
+      toast.error('Failed to fetch fresh news');
+    } finally {
+      setFetchingNews(false);
     }
   };
 
@@ -188,9 +217,18 @@ export default function SentimentFactors() {
               Updated: {lastUpdated.toLocaleTimeString()}
             </span>
           )}
+          <Button
+            onClick={fetchFreshNews}
+            variant="default"
+            className="gap-2"
+            disabled={fetchingNews}
+          >
+            <RefreshCw className={`h-4 w-4 ${fetchingNews ? 'animate-spin' : ''}`} />
+            {fetchingNews ? 'Fetching News...' : 'Refresh News'}
+          </Button>
           <Button onClick={() => fetchFactors(true)} variant="outline" className="gap-2">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Force Refresh
+            Analyze Now
           </Button>
         </div>
       </div>
@@ -353,8 +391,8 @@ export default function SentimentFactors() {
               <CardContent className="p-5">
                 <div className="flex items-start justify-between mb-4">
                   <div className={`p-2.5 rounded-xl transition-colors ${isPositive ? 'bg-green-500/10 text-green-500' :
-                      isNegative ? 'bg-red-500/10 text-red-500' :
-                        'bg-yellow-500/10 text-yellow-500'
+                    isNegative ? 'bg-red-500/10 text-red-500' :
+                      'bg-yellow-500/10 text-yellow-500'
                     }`}>
                     <IconComponent className="h-5 w-5" />
                   </div>

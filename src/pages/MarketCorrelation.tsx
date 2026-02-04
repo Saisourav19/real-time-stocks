@@ -51,13 +51,12 @@ const EnhancedCorrelationTooltip = ({ active, payload }: any) => {
     const data = payload[0].payload;
     const value = payload[0].value;
     const isPositive = value >= 0;
-    
+
     return (
       <div className="glass-strong rounded-2xl p-6 shadow-2xl border border-border/30 backdrop-blur-md bg-white/95 min-w-[280px]">
         <div className="flex items-center gap-4 mb-4">
-          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transform transition-transform hover:scale-105 ${
-            isPositive ? 'bg-gradient-to-br from-emerald-500 to-emerald-600' : 'bg-gradient-to-br from-red-500 to-red-600'
-          }`}>
+          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transform transition-transform hover:scale-105 ${isPositive ? 'bg-gradient-to-br from-emerald-500 to-emerald-600' : 'bg-gradient-to-br from-red-500 to-red-600'
+            }`}>
             <Globe2 className="h-6 w-6 text-white" />
           </div>
           <div>
@@ -65,17 +64,16 @@ const EnhancedCorrelationTooltip = ({ active, payload }: any) => {
             <p className="text-sm text-gray-600">{data.market}</p>
           </div>
         </div>
-        
+
         <div className="space-y-4">
           <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
             <span className="text-sm font-medium text-gray-700">Correlation:</span>
-            <span className={`font-bold text-xl ${
-              isPositive ? 'text-emerald-600' : 'text-red-600'
-            }`}>
+            <span className={`font-bold text-xl ${isPositive ? 'text-emerald-600' : 'text-red-600'
+              }`}>
               {isPositive ? '+' : ''}{value.toFixed(3)}
             </span>
           </div>
-          
+
           {data.influence && (
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium text-gray-700">Influence:</span>
@@ -84,7 +82,7 @@ const EnhancedCorrelationTooltip = ({ active, payload }: any) => {
               </Badge>
             </div>
           )}
-          
+
           {data.lag && data.lag > 0 && (
             <div className="flex items-center justify-between p-2 bg-amber-50 rounded-lg border border-amber-200">
               <span className="text-sm font-medium text-amber-800">Optimal Lag:</span>
@@ -93,7 +91,7 @@ const EnhancedCorrelationTooltip = ({ active, payload }: any) => {
               </span>
             </div>
           )}
-          
+
           <div className="pt-3 border-t border-gray-200">
             <div className="flex items-center gap-3">
               {isPositive ? (
@@ -158,7 +156,7 @@ export default function MarketCorrelation() {
 
     return nifty.dates.map((date, idx) => {
       const dataPoint: any = { date: date.split('-').slice(1).join('/') };
-      
+
       marketData.forEach(market => {
         if (market.prices[idx]) {
           const firstValue = market.prices[0];
@@ -166,7 +164,7 @@ export default function MarketCorrelation() {
           dataPoint[market.country] = parseFloat(percentChange.toFixed(2));
         }
       });
-      
+
       return dataPoint;
     });
   };
@@ -197,7 +195,7 @@ export default function MarketCorrelation() {
           </div>
         </div>
         <div className="text-center">
-          <p className="text-lg font-medium">Calculating Correlations</p>
+          <p className="text-lg font-medium">Analyzing Market Relationships</p>
           <p className="text-sm text-muted-foreground">Analyzing market relationships...</p>
         </div>
       </div>
@@ -235,13 +233,13 @@ export default function MarketCorrelation() {
         {correlations.map((corr, idx) => {
           const strength = getStrengthLabel(corr);
           return (
-            <Card 
-              key={corr.market} 
+            <Card
+              key={corr.market}
               className="hover-lift overflow-hidden"
               style={{ animationDelay: `${idx * 100}ms` }}
             >
-              <div 
-                className="h-1" 
+              <div
+                className="h-1"
                 style={{ backgroundColor: getCorrelationColor(corr.correlation) }}
               />
               <CardContent className="p-4">
@@ -277,9 +275,9 @@ export default function MarketCorrelation() {
         <CardContent>
           <div className="chart-container bg-gradient-to-br from-slate-50/50 via-blue-50/30 to-indigo-50/20 rounded-xl p-4 shadow-inner">
             <ResponsiveContainer width="100%" height={450}>
-              <BarChart 
-                data={correlations} 
-                barSize={80} 
+              <BarChart
+                data={correlations}
+                barSize={80}
                 margin={{ top: 40, right: 50, left: 40, bottom: 90 }}
                 className="drop-shadow-lg"
               >
@@ -299,47 +297,47 @@ export default function MarketCorrelation() {
                     <stop offset="100%" stopColor="#047857" stopOpacity={0.9} />
                   </linearGradient>
                   <filter id="glow">
-                    <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+                    <feGaussianBlur stdDeviation="4" result="coloredBlur" />
                     <feMerge>
-                      <feMergeNode in="coloredBlur"/>
-                      <feMergeNode in="SourceGraphic"/>
+                      <feMergeNode in="coloredBlur" />
+                      <feMergeNode in="SourceGraphic" />
                     </feMerge>
                   </filter>
                   <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
-                    <feDropShadow dx="0" dy="2" stdDeviation="3" floodOpacity={0.2}/>
+                    <feDropShadow dx="0" dy="2" stdDeviation="3" floodOpacity={0.2} />
                   </filter>
                 </defs>
-                <CartesianGrid 
-                  strokeDasharray="3 3" 
-                  className="opacity-20" 
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  className="opacity-20"
                   stroke="#94a3b8"
                 />
-                <XAxis 
-                  dataKey="country" 
+                <XAxis
+                  dataKey="country"
                   tick={{ fontSize: 13, fontWeight: 500 }}
                   angle={-45}
                   textAnchor="end"
                   height={80}
                   stroke="#64748b"
                 />
-                <YAxis 
-                  domain={[-1, 1]} 
+                <YAxis
+                  domain={[-1, 1]}
                   tick={{ fontSize: 12 }}
-                  label={{ 
-                    value: 'Correlation Coefficient', 
-                    angle: -90, 
+                  label={{
+                    value: 'Correlation Coefficient',
+                    angle: -90,
                     position: 'insideLeft',
                     style: { fontSize: 13, fontWeight: 500, fill: '#64748b' }
                   }}
                   stroke="#64748b"
                   axisLine={{ stroke: '#94a3b8' }}
                 />
-                <Tooltip 
-                  content={<EnhancedCorrelationTooltip />} 
+                <Tooltip
+                  content={<EnhancedCorrelationTooltip />}
                   cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }}
                 />
-                <Bar 
-                  dataKey="correlation" 
+                <Bar
+                  dataKey="correlation"
                   radius={[16, 16, 0, 0]}
                   className="transition-all duration-500 ease-out hover:opacity-90"
                   filter="url(#glow)"
@@ -355,10 +353,10 @@ export default function MarketCorrelation() {
                     } else if (abs > 0.8) {
                       gradient = 'url(#veryStrongGradient)';
                     }
-                    
+
                     return (
-                      <Cell 
-                        key={`cell-${index}`} 
+                      <Cell
+                        key={`cell-${index}`}
                         fill={gradient}
                         className="hover:brightness-110 transition-all duration-300 cursor-pointer"
                         style={{
@@ -388,7 +386,7 @@ export default function MarketCorrelation() {
             {correlations.map((corr, idx) => {
               const strength = getStrengthLabel(corr);
               const isPositive = corr.correlation > 0;
-              
+
               return (
                 <div key={corr.market} className="flex items-center justify-between p-4 rounded-lg border bg-card/50">
                   <div className="flex items-center gap-4">
@@ -403,7 +401,7 @@ export default function MarketCorrelation() {
                       </Badge>
                     )}
                   </div>
-                  
+
                   <div className="flex items-center gap-4">
                     <div className="text-right">
                       <div className={`text-2xl font-bold ${isPositive ? 'text-green-500' : 'text-red-500'}`}>
@@ -413,7 +411,7 @@ export default function MarketCorrelation() {
                         {strength.label}
                       </Badge>
                     </div>
-                    
+
                     {corr.lag && corr.lag > 0 && (
                       <div className="text-xs text-muted-foreground">
                         <span className="font-medium">{corr.lag}d lag</span>
@@ -453,8 +451,8 @@ export default function MarketCorrelation() {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                <YAxis 
-                  tick={{ fontSize: 11 }} 
+                <YAxis
+                  tick={{ fontSize: 11 }}
                   tickFormatter={(value) => `${value}%`}
                 />
                 <Tooltip content={<CustomTooltip />} />
@@ -480,7 +478,7 @@ export default function MarketCorrelation() {
         {correlations.map((corr, idx) => {
           const strength = getStrengthLabel(corr);
           const isPositive = corr.correlation > 0;
-          
+
           return (
             <Card key={corr.market} className="hover-lift" style={{ animationDelay: `${idx * 50}ms` }}>
               <CardContent className="p-5">
@@ -497,7 +495,7 @@ export default function MarketCorrelation() {
                     <p className="text-xs text-muted-foreground">{corr.market}</p>
                   </div>
                 </div>
-                
+
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground">NIFTY</span>
@@ -508,7 +506,7 @@ export default function MarketCorrelation() {
                     {strength.label}
                   </Badge>
                 </div>
-                
+
                 <div className="bg-muted/30 rounded-lg p-3">
                   <p className="text-sm text-muted-foreground">
                     {corr.influence === 'Dominant Driver' && (

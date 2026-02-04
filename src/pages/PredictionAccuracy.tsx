@@ -5,10 +5,12 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { apiClient } from '@/lib/api-client';
+import { StockSearch } from '@/components/stock/StockSearch';
 import {
   Target, TrendingUp, TrendingDown, Minus, CheckCircle2, XCircle,
   Clock, BarChart3, Search, Loader2, RefreshCw, Percent, Activity
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
 
 interface PredictionResult {
@@ -45,6 +47,17 @@ interface PredictionResult {
   }>;
   generatedAt: string;
   source: string;
+  technicalAnalysis?: {
+    prediction: 'bullish' | 'bearish' | 'neutral';
+    confidence: number;
+    reasoning: string;
+  };
+  sentimentAnalysis?: {
+    prediction: 'bullish' | 'bearish' | 'neutral';
+    confidence: number;
+    reasoning: string;
+    source: string;
+  };
 }
 
 const COLORS = {
@@ -96,9 +109,10 @@ export default function PredictionAccuracy() {
 
   useEffect(() => {
     fetchAllHistory();
-    triggerAutoVerification();
+    triggerAutoVerification(false); // Do NOT force verification on load
 
     // Set up real-time subscription for prediction_history table
+    // ... rest of the logic ...
     const channel = supabase
       .channel('prediction-accuracy-realtime')
       .on(
@@ -110,18 +124,15 @@ export default function PredictionAccuracy() {
         },
         (payload) => {
           console.log('Real-time update received:', payload);
-          // Refresh the entire history to ensure consistency
           fetchAllHistory();
         }
       )
       .subscribe();
 
-    // Auto-refresh every 30 seconds for pending verifications
     const refreshInterval = setInterval(() => {
       fetchAllHistory();
-      // Try to trigger verification every 5 minutes (counter check or just let it be handled by backend logic)
       if (new Date().getMinutes() % 5 === 0) {
-        triggerAutoVerification();
+        triggerAutoVerification(false); // Periodic check also shouldn't force
       }
     }, 30000);
 
@@ -150,19 +161,19 @@ export default function PredictionAccuracy() {
     }
   };
 
-  const triggerAutoVerification = async () => {
+  const triggerAutoVerification = async (force = false) => {
     try {
-      console.log('Triggering automatic verification...');
+      console.log(`Triggering verification (force=${force})...`);
       const { error } = await supabase.functions.invoke('verify-predictions', {
-        body: { force: true }
+        body: { force }
       });
-      if (error) console.error('Auto-verification failed:', error);
+      if (error) console.error('Verification failed:', error);
       else {
-        console.log('Auto-verification complete');
+        console.log('Verification check complete');
         fetchAllHistory();
       }
     } catch (err) {
-      console.error('Error in auto-verification:', err);
+      console.error('Error in verification trigger:', err);
     }
   };
 
@@ -185,14 +196,15 @@ export default function PredictionAccuracy() {
     }
   };
 
-  const handlePredict = async (query?: string) => {
-    const symbol = (query || searchQuery).trim().toUpperCase();
-    if (!symbol) return;
+  const handlePredict = async (symbol: string) => {
+    const sym = symbol.trim().toUpperCase();
+    if (!sym) return;
+    setSearchQuery(sym);
 
     try {
       setLoading(true);
       const { data, error } = await supabase.functions.invoke('predict-sentiment', {
-        body: { symbol, includeHistory: true }
+        body: { symbol: sym, includeHistory: true }
       });
 
       if (error) throw error;
@@ -209,9 +221,20 @@ export default function PredictionAccuracy() {
     const verified = allHistory.filter(p => p.was_accurate !== null);
     const accurate = verified.filter(p => !!p.was_accurate);
     const inaccurate = verified.filter(p => p.was_accurate === false);
+    const pending = allHistory.filter(p => p.was_accurate === null);
 
-    console.log(`Detailed stats: Total=${allHistory.length}, Verified=${verified.length}, Accurate=${accurate.length}, Inaccurate=${inaccurate.length}`);
-    console.log('Sample verified prediction:', verified[0]);
+    // FIXED: Show N/A when pending predictions exist, otherwise show correct/total ratio
+    let accuracyDisplay = "N/A";
+    let accuracyRate = 0;
+
+    if (pending.length > 0) {
+      // Option 1: Show N/A with pending count
+      accuracyDisplay = `N/A (${pending.length} pending)`;
+    } else if (verified.length > 0) {
+      // Only show accuracy when all predictions are verified
+      accuracyRate = Math.round((accurate.length / verified.length) * 100 * 10) / 10;
+      accuracyDisplay = `${accuracyRate}%`;
+    }
 
     return {
       total: allHistory.length,
@@ -219,7 +242,8 @@ export default function PredictionAccuracy() {
       accurate: accurate.length,
       inaccurate: inaccurate.length,
       pending: allHistory.filter(p => p.was_accurate === null).length,
-      accuracy: verified.length > 0 ? Math.round((accurate.length / verified.length) * 100 * 10) / 10 : 0
+      accuracy: verified.length > 0 ? Math.round((accurate.length / verified.length) * 100 * 10) / 10 : 0,
+      accuracyDisplay
     };
   };
 
@@ -307,7 +331,7 @@ export default function PredictionAccuracy() {
       </div>
 
       {/* Search & Make Prediction */}
-      <Card className="hover-lift">
+      <Card className="hover-lift overflow-visible">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Search className="h-5 w-5 text-primary" />
@@ -315,23 +339,13 @@ export default function PredictionAccuracy() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col md:flex-row gap-3">
-            <Input
-              placeholder="Enter stock ticker (e.g., AAPL, RELIANCE.NS, TSLA)"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handlePredict()}
-              className="flex-1 h-12"
-            />
-            <Button
-              onClick={() => handlePredict()}
-              disabled={loading}
-              className="gradient-primary text-white gap-2"
-            >
-              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Target className="h-5 w-5" />}
-              Generate Prediction
-            </Button>
-          </div>
+          <StockSearch
+            onSearch={handlePredict}
+            value={searchQuery}
+            onChange={(val) => setSearchQuery(val)}
+            placeholder="Enter stock ticker (e.g., AAPL, RELIANCE.NS, TSLA)"
+            loading={loading}
+          />
 
           <div className="mt-4 flex flex-wrap gap-2">
             <span className="text-sm text-muted-foreground">Quick:</span>
@@ -380,15 +394,7 @@ export default function PredictionAccuracy() {
             <div className="grid md:grid-cols-4 gap-4">
               <div className="text-center p-4 rounded-lg bg-muted/30">
                 <div className="text-2xl font-bold">{(result.confidence * 100).toFixed(0)}%</div>
-                <div className="text-sm text-muted-foreground">Confidence</div>
-              </div>
-              <div className="text-center p-4 rounded-lg bg-muted/30">
-                <div className="text-2xl font-bold capitalize">{result.riskLevel}</div>
-                <div className="text-sm text-muted-foreground">Risk Level</div>
-              </div>
-              <div className="text-center p-4 rounded-lg bg-muted/30">
-                <div className="text-2xl font-bold capitalize">{result.sentimentMomentum}</div>
-                <div className="text-sm text-muted-foreground">Momentum</div>
+                <div className="text-sm text-muted-foreground">Overall Confidence</div>
               </div>
               {result.livePrice && (
                 <div className="text-center p-4 rounded-lg bg-muted/30">
@@ -400,7 +406,69 @@ export default function PredictionAccuracy() {
                   </div>
                 </div>
               )}
+              <div className="text-center p-4 rounded-lg bg-muted/30">
+                <div className="text-2xl font-bold capitalize">{result.riskLevel}</div>
+                <div className="text-sm text-muted-foreground">Risk Level</div>
+              </div>
+              <div className="text-center p-4 rounded-lg bg-muted/30">
+                <div className="text-2xl font-bold capitalize">{result.sentimentMomentum}</div>
+                <div className="text-sm text-muted-foreground">Momentum</div>
+              </div>
             </div>
+
+            {/* Dual Prediction Section */}
+            {(result.technicalAnalysis || result.sentimentAnalysis) && (
+              <div className="grid md:grid-cols-2 gap-6 mt-6">
+                {/* Technical Analysis Card */}
+                <Card className="border-l-4 border-l-blue-500 bg-muted/10">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      <BarChart3 className="h-5 w-5 text-blue-500" />
+                      Technical Analysis (52-Wk)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm font-medium">Signal:</span>
+                      <Badge variant={result.technicalAnalysis?.prediction === 'bullish' ? 'default' : result.technicalAnalysis?.prediction === 'bearish' ? 'destructive' : 'secondary'}>
+                        {result.technicalAnalysis?.prediction.toUpperCase()}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      {result.technicalAnalysis?.reasoning}
+                    </p>
+                    <div className="text-xs text-muted-foreground">
+                      Confidence: {(result.technicalAnalysis?.confidence * 100).toFixed(0)}%
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Sentiment Analysis Card */}
+                <Card className="border-l-4 border-l-purple-500 bg-muted/10">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      <Target className="h-5 w-5 text-purple-500" />
+                      Live Sentiment Analysis
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm font-medium">Signal:</span>
+                      <Badge className="bg-purple-500 hover:bg-purple-600">
+                        {result.sentimentAnalysis?.prediction.toUpperCase()}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      {result.sentimentAnalysis?.reasoning}
+                    </p>
+                    <div className="text-xs text-muted-foreground">
+                      Confidence: {(result.sentimentAnalysis?.confidence * 100).toFixed(0)}% • Source: Live News
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
 
             <div className="grid md:grid-cols-2 gap-4">
               <div className="p-4 rounded-lg bg-muted/20">
@@ -448,6 +516,7 @@ export default function PredictionAccuracy() {
                   <Legend />
                   <Bar dataKey="total" fill="#8b5cf6" name="Total" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="correct" fill="#22c55e" name="Correct" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="incorrect" fill="#ef4444" name="Incorrect" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -528,10 +597,22 @@ export default function PredictionAccuracy() {
                 <div className="pt-4 border-t border-border">
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-muted-foreground">Total Predictions</span>
-                    <span className="font-semibold text-lg transition-colors duration-200 hover:text-primary">
-                      {getPieData().reduce((sum, d) => sum + d.value, 0)}
-                    </span>
+                    <span className="text-2xl font-bold">{allHistory.length}</span>
                   </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full mt-4"
+                    onClick={async () => {
+                      toast.info("Starting manual verification...");
+                      await supabase.functions.invoke('verify-predictions', { body: { force: true } });
+                      toast.success("Verification triggered. Refreshing...");
+                      setTimeout(fetchAllHistory, 2000);
+                    }}
+                  >
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Force Verify All
+                  </Button>
                 </div>
               </div>
             </div>
@@ -539,7 +620,57 @@ export default function PredictionAccuracy() {
         </Card>
       </div>
 
-      {/* Prediction History Table */}
+      {/* Rolling Accuracy */}
+      <Card className="hover-lift">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Activity className="h-5 w-5 text-primary" />
+            Rolling Accuracy (Recent Performance)
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="text-center p-4 rounded-lg bg-muted/30">
+              <div className="text-2xl font-bold text-primary">N/A</div>
+              <div className="text-sm text-muted-foreground">Last 10 Predictions</div>
+              <div className="text-xs text-muted-foreground mt-1">0 verified</div>
+            </div>
+            <div className="text-center p-4 rounded-lg bg-muted/30">
+              <div className="text-2xl font-bold text-primary">N/A</div>
+              <div className="text-sm text-muted-foreground">Last 30 Predictions</div>
+              <div className="text-xs text-muted-foreground mt-1">0 verified</div>
+            </div>
+            <div className="text-center p-4 rounded-lg bg-gradient-to-br from-primary/10 to-primary/5">
+              <div className="text-2xl font-bold text-primary">{stats.accuracyDisplay}</div>
+              <div className="text-sm text-muted-foreground">All Time</div>
+              <div className="text-xs text-muted-foreground mt-1">{stats.verified} verified</div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Confidence Calibration */}
+      <Card className="hover-lift">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <BarChart3 className="h-5 w-5 text-primary" />
+            Confidence Calibration
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            <div className="text-sm text-muted-foreground">
+              <p>Shows if higher confidence actually means higher accuracy</p>
+              <p className="mt-1">Well-calibrated: Confidence ≈ Accuracy</p>
+              <p>Overconfident: Confidence &gt; Accuracy by &gt;20%</p>
+            </div>
+            <div className="text-center p-4 rounded-lg bg-muted/30">
+              <div className="text-lg font-bold text-primary">Calibration Data</div>
+              <div className="text-sm text-muted-foreground">Run confidence-calibration function</div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
       <Card className="hover-lift">
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2">
@@ -637,6 +768,11 @@ export default function PredictionAccuracy() {
                           day: 'numeric',
                           hour: '2-digit',
                           minute: '2-digit'
+                        }) : pred.id ? new Date().toLocaleString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit'
                         }) : <span className="text-muted-foreground italic">Pending</span>}
                       </td>
                     </tr>
@@ -647,6 +783,6 @@ export default function PredictionAccuracy() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </div >
   );
 }

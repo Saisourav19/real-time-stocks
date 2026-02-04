@@ -5,123 +5,126 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-interface NewsSource {
-  name: string;
-  url: string;
-  region: string;
-}
+// RSS Feed Map
+const RSS_SOURCES: Record<string, Array<{ name: string; url: string }>> = {
+  'India': [
+    { name: 'Economic Times', url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms' },
+    { name: 'MoneyControl', url: 'https://www.moneycontrol.com/rss/marketreports.xml' },
+    { name: 'Business Standard', url: 'https://www.business-standard.com/rss/markets-106.rss' }
+  ],
+  'US': [
+    { name: 'Yahoo Finance', url: 'https://finance.yahoo.com/news/rssindex' },
+    { name: 'MarketWatch', url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories' }
+  ],
+  'Europe': [
+    { name: 'CNBC Europe', url: 'https://www.cnbc.com/id/19794221/device/rss/rss.html' },
+    { name: 'Euronews Business', url: 'https://www.euronews.com/rss?format=xml&level=theme&name=business' }
+  ],
+  'UK': [
+    { name: 'BBC Business', url: 'https://feeds.bbci.co.uk/news/business/rss.xml' },
+    { name: 'Sky News Business', url: 'https://feeds.skynews.com/feeds/rss/business.xml' }
+  ],
+  'China': [
+    { name: 'SCMP Business', url: 'https://www.scmp.com/rss/91/feed' },
+    { name: 'CNBC Asia', url: 'https://www.cnbc.com/id/19789731/device/rss/rss.html' }
+  ],
+  'Japan': [
+    { name: 'Nikkei Asia', url: 'https://asia.nikkei.com/rss/feed/nar' }
+  ],
+  'Australia': [
+    { name: 'ABC Business', url: 'https://www.abc.net.au/news/feed/51892/rss.xml' }
+  ],
+  'Canada': [
+    { name: 'Financial Post', url: 'https://financialpost.com/category/financial-post-top-stories/feed' }
+  ],
+  'Global': [
+    { name: 'Reuters Business', url: 'https://www.reutersagency.com/feed/?best-topics=business-finance&post_type=best' },
+    { name: 'Bloomberg', url: 'https://feeds.bloomberg.com/markets/news.rss' }
+  ]
+};
 
-const NEWS_SOURCES: NewsSource[] = [
-  { name: 'Economic Times', url: 'https://economictimes.indiatimes.com/markets', region: 'India' },
-  { name: 'MoneyControl', url: 'https://www.moneycontrol.com/news/business/markets/', region: 'India' },
-  { name: 'Financial Express', url: 'https://www.financialexpress.com/market/', region: 'India' },
-  { name: 'Business Standard', url: 'https://www.business-standard.com/markets', region: 'India' },
-  { name: 'Financial Times', url: 'https://www.ft.com/markets', region: 'Europe' },
-  { name: 'Reuters Europe', url: 'https://www.reuters.com/world/europe/', region: 'Europe' },
-  { name: 'Bloomberg Europe', url: 'https://www.bloomberg.com/europe', region: 'Europe' },
-  { name: 'Nikkei Asia', url: 'https://asia.nikkei.com/Business/Markets', region: 'Japan' },
-  { name: 'Reuters Japan', url: 'https://www.reuters.com/world/asia-pacific/', region: 'Japan' },
-  { name: 'Reuters', url: 'https://www.reuters.com/markets/', region: 'US' },
-  { name: 'Yahoo Finance', url: 'https://finance.yahoo.com/', region: 'US' },
-  { name: 'MarketWatch', url: 'https://www.marketwatch.com/', region: 'US' },
-  { name: 'CNBC', url: 'https://www.cnbc.com/', region: 'US' },
-  { name: 'Financial Post', url: 'https://financialpost.com/', region: 'Canada' },
-  { name: 'The Globe and Mail', url: 'https://www.theglobeandmail.com/business/', region: 'Canada' },
-  { name: 'Australian Financial Review', url: 'https://www.afr.com/', region: 'Australia' },
-  { name: 'Sydney Morning Herald', url: 'https://www.smh.com.au/business', region: 'Australia' },
-  { name: 'South China Morning Post', url: 'https://www.scmp.com/business/markets', region: 'China' },
-  { name: 'Caixin Global', url: 'https://www.caixinglobal.com/', region: 'China' },
-  { name: 'Financial News', url: 'https://www.ft.com/companies', region: 'UK' },
-  { name: 'London Stock Exchange', url: 'https://www.londonstockexchange.com/', region: 'UK' },
-  { name: 'Bloomberg', url: 'https://www.bloomberg.com/markets', region: 'Global' },
-  { name: 'Wall Street Journal', url: 'https://www.wsj.com/markets', region: 'Global' },
-  { name: 'Investing.com', url: 'https://www.investing.com/', region: 'Global' },
-];
-
-// Sentiment analysis using keyword matching
 function analyzeSentiment(text: string): { score: number; label: string } {
   const positiveWords = [
-    'rise', 'gain', 'up', 'surge', 'profit', 'growth', 'bullish', 'strong', 'positive', 
+    'rise', 'gain', 'up', 'surge', 'profit', 'growth', 'bullish', 'strong', 'positive',
     'rally', 'boost', 'improve', 'success', 'record', 'high', 'upgrade', 'buy', 'optimistic',
-    'outperform', 'beat', 'momentum', 'breakthrough', 'expansion', 'recovery', 'soar'
+    'outperform', 'beat', 'momentum', 'breakthrough', 'expansion', 'recovery', 'soar', 'jump',
+    'climb', 'rebound'
   ];
   const negativeWords = [
-    'fall', 'loss', 'down', 'drop', 'decline', 'bearish', 'weak', 'negative', 'crash', 
+    'fall', 'loss', 'down', 'drop', 'decline', 'bearish', 'weak', 'negative', 'crash',
     'plunge', 'concern', 'worry', 'fear', 'miss', 'cut', 'downgrade', 'sell', 'risk',
-    'slump', 'tumble', 'slide', 'sink', 'recession', 'crisis', 'warning'
+    'slump', 'tumble', 'slide', 'sink', 'recession', 'crisis', 'warning', 'inflation', 'war'
   ];
-  
+
   const lowerText = text.toLowerCase();
   let score = 0;
-  
+
   positiveWords.forEach(word => {
     if (lowerText.includes(word)) score += 1;
   });
-  
+
   negativeWords.forEach(word => {
     if (lowerText.includes(word)) score -= 1;
   });
-  
+
   const label = score > 0 ? 'Positive' : score < 0 ? 'Negative' : 'Neutral';
   return { score, label };
 }
 
-async function scrapeHeadlines(source: NewsSource): Promise<string[]> {
+async function fetchHeadlinesFromRSS(source: { name: string; url: string }, region: string): Promise<Array<{ headline: string; region: string; source: string; sentiment: string }>> {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-    
+    const timeoutId = setTimeout(() => controller.abort(), 8000); // 8s timeout
+
     const response = await fetch(source.url, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        'Accept': 'application/rss+xml, application/xml, text/xml, */*'
       },
       signal: controller.signal
     });
-    
+
     clearTimeout(timeoutId);
-    
+
     if (!response.ok) {
-      console.log(`Failed to fetch ${source.name}: ${response.status}`);
+      console.error(`Status ${response.status} fetching ${source.name}`);
       return [];
     }
-    
-    const html = await response.text();
-    const headlines: string[] = [];
-    
-    // Extract headlines using regex patterns
-    const headlinePatterns = [
-      /<h[1-4][^>]*>([^<]+)<\/h[1-4]>/gi,
-      /<a[^>]*class="[^"]*(?:title|headline|story)[^"]*"[^>]*>([^<]+)<\/a>/gi,
-      /<a[^>]*>[\s]*<span[^>]*>([^<]{20,150})<\/span>[\s]*<\/a>/gi,
-      /title["\s]*[=:]["\s]*["']([^"']{20,150})["']/gi,
-    ];
-    
-    for (const pattern of headlinePatterns) {
-      let match;
-      while ((match = pattern.exec(html)) !== null) {
-        const text = match[1]
-          .replace(/<[^>]*>/g, '')
-          .replace(/&[^;]+;/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        
-        if (text.length >= 20 && text.length <= 200 && !headlines.includes(text)) {
-          // Filter out navigation/menu items
-          const skipWords = ['menu', 'login', 'signup', 'subscribe', 'cookie', 'privacy', 'terms'];
-          const isNavItem = skipWords.some(w => text.toLowerCase().includes(w));
-          if (!isNavItem) {
-            headlines.push(text);
-          }
+
+    const xml = await response.text();
+    const items: Array<{ headline: string; region: string; source: string; sentiment: string }> = [];
+
+    // Simple regex to extract titles from RSS/XML
+    // Match <item>...<title>...</title>...</item>
+    const itemMatches = xml.match(/<item>([\s\S]*?)<\/item>/g) || xml.match(/<entry>([\s\S]*?)<\/entry>/g) || [];
+
+    for (const itemXml of itemMatches.slice(0, 15)) { // Limit to 15 per source
+      const titleMatch = itemXml.match(/<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?<\/title>/);
+      if (titleMatch && titleMatch[1]) {
+        const headline = titleMatch[1].trim()
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'");
+
+        if (headline.length > 10) {
+          const sentiment = analyzeSentiment(headline);
+          items.push({
+            headline,
+            region,
+            source: source.name,
+            sentiment: sentiment.label
+          });
         }
       }
     }
-    
-    console.log(`${source.name}: Found ${headlines.length} headlines`);
-    return headlines.slice(0, 25);
-  } catch (error: unknown) {
-    console.error(`Error scraping ${source.name}:`, error instanceof Error ? error.message : String(error));
+
+    console.log(`${source.name} (${region}): Found ${items.length} headlines`);
+    return items;
+
+  } catch (error) {
+    console.error(`Error fetching ${source.name}:`, error instanceof Error ? error.message : String(error));
     return [];
   }
 }
@@ -133,63 +136,79 @@ serve(async (req: Request) => {
 
   try {
     const { region } = await req.json();
-    
-    const sources = region 
-      ? NEWS_SOURCES.filter(s => s.region === region)
-      : NEWS_SOURCES;
-    
-    const allHeadlines: Array<{ headline: string; region: string; source: string; sentiment: string }> = [];
-    
-    // Scrape headlines from all sources in parallel
-    const results = await Promise.allSettled(
-      sources.map(async (source) => {
-        const headlines = await scrapeHeadlines(source);
-        return { source, headlines };
-      })
-    );
-    
-    for (const result of results) {
-      if (result.status === 'fulfilled' && result.value.headlines.length > 0) {
-        const { source, headlines } = result.value;
-        for (const headline of headlines) {
-          const sentiment = analyzeSentiment(headline);
-          allHeadlines.push({
-            headline,
-            region: source.region,
-            source: source.name,
-            sentiment: sentiment.label
-          });
-        }
+    console.log(`Fetching global sentiment${region ? ` for ${region}` : ' for all regions'}...`);
+
+    const regionsToFetch = region ? [region] : Object.keys(RSS_SOURCES);
+    const fetchPromises: Promise<any>[] = [];
+
+    regionsToFetch.forEach(r => {
+      const sources = RSS_SOURCES[r];
+      if (sources) {
+        sources.forEach(source => {
+          fetchPromises.push(fetchHeadlinesFromRSS(source, r));
+        });
       }
-    }
-    
+    });
+
+    const results = await Promise.all(fetchPromises);
+    const allHeadlines = results.flat();
+
     console.log(`Total headlines collected: ${allHeadlines.length}`);
-    
+
     // Aggregate by region
     const regionStats: Record<string, { positive: number; neutral: number; negative: number; total: number }> = {};
-    
+
+    // Initialize stats for all requested regions
+    regionsToFetch.forEach(r => {
+      regionStats[r] = { positive: 0, neutral: 0, negative: 0, total: 0 };
+    });
+
     allHeadlines.forEach(item => {
       if (!regionStats[item.region]) {
         regionStats[item.region] = { positive: 0, neutral: 0, negative: 0, total: 0 };
       }
-      
+
       regionStats[item.region].total++;
       if (item.sentiment === 'Positive') regionStats[item.region].positive++;
       else if (item.sentiment === 'Negative') regionStats[item.region].negative++;
       else regionStats[item.region].neutral++;
     });
-    
+
     // Calculate percentages
-    const results_data = Object.entries(regionStats).map(([region, stats]) => ({
-      region,
-      positive: stats.total > 0 ? (stats.positive / stats.total * 100).toFixed(1) : '0.0',
-      neutral: stats.total > 0 ? (stats.neutral / stats.total * 100).toFixed(1) : '0.0',
-      negative: stats.total > 0 ? (stats.negative / stats.total * 100).toFixed(1) : '0.0',
-      total: stats.total
-    }));
+    const results_data = Object.entries(regionStats).map(([regionName, stats]) => {
+      if (stats.total === 0) {
+        return {
+          region: regionName,
+          positive: '0.0',
+          neutral: '0.0',
+          negative: '0.0',
+          total: 0
+        };
+      }
+
+      let posPct = (stats.positive / stats.total) * 100;
+      let negPct = (stats.negative / stats.total) * 100;
+      let neuPct = (stats.neutral / stats.total) * 100;
+
+      // Normalize
+      const total = posPct + neuPct + negPct;
+      if (total > 0) {
+        posPct = (posPct / total) * 100;
+        negPct = (negPct / total) * 100;
+        neuPct = (neuPct / total) * 100;
+      }
+
+      return {
+        region: regionName,
+        positive: posPct.toFixed(1),
+        neutral: neuPct.toFixed(1),
+        negative: negPct.toFixed(1),
+        total: stats.total
+      };
+    });
 
     return new Response(
-      JSON.stringify({ 
+      JSON.stringify({
         success: true,
         data: results_data,
         headlines: allHeadlines,

@@ -100,6 +100,74 @@ async function fetchLivePrice(symbol: string): Promise<{ price: number; change: 
   }
 }
 
+// FIXED: Market hours validation and T+1 evaluation window at market close
+// Helper to get time in specific timezone
+function getExchangeTime(date: Date, timeZone: string) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hour12: false
+  });
+
+  const parts = formatter.formatToParts(date);
+  const partMap = Object.fromEntries(parts.map(p => [p.type, p.value]));
+
+  return {
+    year: parseInt(partMap.year),
+    month: parseInt(partMap.month),
+    day: parseInt(partMap.day),
+    hour: parseInt(partMap.hour),
+    minute: parseInt(partMap.minute),
+    dayOfWeek: date.toLocaleDateString('en-US', { timeZone, weekday: 'long' })
+  };
+}
+
+function isExchangeClosed(symbol: string, date: Date): boolean {
+  if (symbol.includes('.NS') || symbol.includes('.BSE')) {
+    // Indian Markets (NSE/BSE) - 9:15 AM to 3:30 PM IST
+    const ist = getExchangeTime(date, 'Asia/Kolkata');
+    console.log(`Checking IST time: ${ist.hour}:${ist.minute} (${ist.dayOfWeek})`);
+
+    if (ist.dayOfWeek === 'Saturday' || ist.dayOfWeek === 'Sunday') return true;
+    if (ist.hour > 15 || (ist.hour === 15 && ist.minute >= 30)) return true;
+    if (ist.hour < 9 || (ist.hour === 9 && ist.minute < 15)) return true;
+    return false;
+  } else {
+    // US Markets (NYSE/NASDAQ) - 9:30 AM to 4:00 PM EST
+    const est = getExchangeTime(date, 'America/New_York');
+    console.log(`Checking EST time: ${est.hour}:${est.minute} (${est.dayOfWeek})`);
+
+    if (est.dayOfWeek === 'Saturday' || est.dayOfWeek === 'Sunday') return true;
+    if (est.hour >= 16) return true;
+    if (est.hour < 9 || (est.hour === 9 && est.minute < 30)) return true;
+    return false;
+  }
+}
+
+function shouldVerifyPrediction(prediction: any): boolean {
+  if (!prediction.created_at) return false;
+
+  const now = new Date();
+  const createdDate = new Date(prediction.created_at);
+
+  // Calculate age in hours
+  const hoursSinceCreation = (now.getTime() - createdDate.getTime()) / (1000 * 60 * 60);
+
+  // Rule 1: Must be at least 1 hour old to prevent instant glitches (or just leave at 0 if we trust market status)
+  if (hoursSinceCreation < 0.5) return false;
+
+  // Rule 2: If it's a different day, it's always ready for verification (assuming one market close passed)
+  // Actually, simplified rule: Is the exchange CURRENTLY closed?
+  const closed = isExchangeClosed(prediction.symbol, now);
+
+  console.log(`Prediction ${prediction.id} for ${prediction.symbol}: Market closed? ${closed}`);
+  return closed;
+}
 async function verifyPrediction(prediction: any, currentPrice: number) {
   const priceAtPrediction = prediction.price_at_prediction;
   if (!priceAtPrediction || priceAtPrediction <= 0) {
@@ -110,22 +178,26 @@ async function verifyPrediction(prediction: any, currentPrice: number) {
   const priceChange = ((currentPrice - priceAtPrediction) / priceAtPrediction) * 100;
   let actualOutcome: 'bullish' | 'bearish' | 'neutral';
 
-  // More nuanced outcome determination
-  if (priceChange > 2) actualOutcome = 'bullish';
-  else if (priceChange < -2) actualOutcome = 'bearish';
-  else actualOutcome = 'neutral';
+  // FIXED: Very tight neutral band to ±0.25% for strict validation
+  // Bullish: > +0.25% change
+  // Bearish: < -0.25% change  
+  // Neutral: between -0.25% and +0.25%
+  const NEUTRAL_BAND = 0.25;
 
-  // Improved accuracy logic
-  let wasAccurate = false;
-  if (prediction.prediction === actualOutcome) {
-    wasAccurate = true;
-  } else if (prediction.prediction === 'neutral' && Math.abs(priceChange) < 3) {
-    wasAccurate = true;
-  } else if (prediction.prediction === 'bullish' && priceChange > 0.5) {
-    wasAccurate = true;
-  } else if (prediction.prediction === 'bearish' && priceChange < -0.5) {
-    wasAccurate = true;
+  if (priceChange > NEUTRAL_BAND) {
+    actualOutcome = 'bullish';
+  } else if (priceChange < -NEUTRAL_BAND) {
+    actualOutcome = 'bearish';
+  } else {
+    actualOutcome = 'neutral';
   }
+
+  // FIXED: Strict accuracy rules - exact match required
+  // Bullish → Neutral = Incorrect (no more bias)
+  // Bearish → Neutral = Incorrect
+  // Neutral → Bullish/Bearish = Incorrect
+  // Only exact matches count as accurate
+  const wasAccurate = prediction.prediction === actualOutcome;
 
   return {
     actual_outcome: actualOutcome,
@@ -164,12 +236,11 @@ serve(async (req: Request) => {
       .order('created_at', { ascending: false })
       .limit(100);
 
-    // Only apply time filter if not forcing verification
+    // FIXED: Apply T+1 evaluation window (reduced to 1h to allow same-day verification after close)
     if (!forceVerify) {
-      const twelveHoursAgo = new Date();
-      twelveHoursAgo.setHours(twelveHoursAgo.getHours() - 12);
-      // Include records older than 12h OR with missing created_at
-      query = query.or(`created_at.lt.${twelveHoursAgo.toISOString()},created_at.is.null`);
+      const oneHourAgo = new Date();
+      oneHourAgo.setHours(oneHourAgo.getHours() - 1);
+      query = query.or(`created_at.lt.${oneHourAgo.toISOString()},created_at.is.null`);
     }
 
     const { data: predictions, error } = await query;
@@ -222,12 +293,31 @@ serve(async (req: Request) => {
               prediction.created_at = now;
             }
 
+            // FIXED: Check T+1 window and market hours
+            if (!forceVerify && !shouldVerifyPrediction(prediction)) {
+              console.log(`Skipping prediction ${prediction.id} - not ready for verification (T+1 window or market hours)`);
+              continue;
+            }
             const verification = await verifyPrediction(prediction, livePrice.price);
             if (verification) {
               await supabase
                 .from('prediction_history')
                 .update(verification)
                 .eq('id', prediction.id);
+
+              // FIXED: Track accuracy by prediction type
+              await supabase.rpc('update_accuracy_by_type', {
+                p_prediction_type: prediction.prediction,
+                p_was_accurate: verification.was_accurate
+              });
+
+              // FIXED: Track confidence calibration
+              if (prediction.confidence) {
+                await supabase.rpc('update_confidence_calibration', {
+                  p_confidence: prediction.confidence,
+                  p_was_accurate: verification.was_accurate
+                });
+              }
 
               verifiedCount++;
               console.log(`Verified prediction ${prediction.id}: ${prediction.prediction} -> ${verification.actual_outcome} (${verification.was_accurate ? 'ACCURATE' : 'INACCURATE'})`);

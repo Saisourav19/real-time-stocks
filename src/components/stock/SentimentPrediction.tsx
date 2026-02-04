@@ -4,9 +4,17 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { TrendingUp, TrendingDown, Minus, RefreshCw, AlertTriangle, Zap, Target, CheckCircle2, XCircle, Clock, DollarSign, Activity } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, RefreshCw, AlertTriangle, Zap, Target, CheckCircle2, XCircle, Clock, DollarSign, Activity, Info } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 interface SentimentPredictionProps {
   symbol: string;
@@ -60,6 +68,17 @@ interface PredictionData {
   predictionHistory: PredictionHistoryItem[];
   generatedAt: string;
   source: 'ai' | 'algorithmic';
+  technicalAnalysis?: {
+    prediction: 'bullish' | 'bearish' | 'neutral';
+    confidence: number;
+    reasoning: string;
+  };
+  sentimentAnalysis?: {
+    prediction: 'bullish' | 'bearish' | 'neutral';
+    confidence: number;
+    reasoning: string;
+    source: string;
+  };
 }
 
 export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
@@ -71,7 +90,7 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
   const fetchPrediction = useCallback(async () => {
     setLoading(true);
     setError(null);
-    
+
     try {
       const { data, error: fnError } = await supabase.functions.invoke('predict-sentiment', {
         body: { symbol, includeHistory: true },
@@ -183,20 +202,24 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
           <CardContent className="pt-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <DollarSign className="h-8 w-8 text-primary" />
+                <div className="h-10 w-10 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-xl">
+                  {symbol.endsWith('.NS') ? '₹' : '$'}
+                </div>
                 <div>
-                  <div className="text-sm text-muted-foreground">Live Price</div>
-                  <div className="text-2xl font-bold">${livePrice.price.toFixed(2)}</div>
+                  <div className="text-sm text-muted-foreground">Current Price</div>
+                  <div className="text-2xl font-bold">
+                    {symbol.endsWith('.NS') ? '₹' : '$'}{livePrice?.price ? livePrice.price.toLocaleString() : '0.00'}
+                  </div>
                 </div>
               </div>
               <div className={`text-right ${livePrice.change >= 0 ? 'text-green-500' : 'text-red-500'}`}>
                 <div className="flex items-center gap-1">
                   {livePrice.change >= 0 ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
                   <span className="text-lg font-semibold">
-                    {livePrice.change >= 0 ? '+' : ''}{livePrice.change.toFixed(2)}%
+                    {livePrice?.change !== undefined && livePrice?.change !== null ? `${livePrice.change >= 0 ? '+' : ''}${livePrice.change.toFixed(2)}%` : '0.00%'}
                   </span>
                 </div>
-                <div className="text-xs text-muted-foreground">Today</div>
+                <div className="text-xs text-muted-foreground">Today's Shift</div>
               </div>
             </div>
           </CardContent>
@@ -210,6 +233,73 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
             <CardTitle className="flex items-center gap-2">
               {getPredictionIcon()}
               AI Sentiment Prediction
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button variant="ghost" size="icon" className="h-6 w-6 ml-2 rounded-full hover:bg-muted">
+                    <Info className="h-4 w-4 text-muted-foreground" />
+                    <span className="sr-only">How is this calculated?</span>
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-2xl bg-card">
+                  <DialogHeader>
+                    <DialogTitle>How This Prediction is Calculated</DialogTitle>
+                    <DialogDescription>
+                      Our system uses a multi-factor algorithmic approach to generate these insights.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="space-y-4 text-sm mt-2">
+                    <div className="p-3 bg-muted/50 rounded-lg">
+                      <h4 className="font-semibold flex items-center gap-2 mb-1">
+                        <Activity className="h-4 w-4 text-primary" />
+                        Prediction Logic
+                      </h4>
+                      <p className="text-muted-foreground">
+                        The core signal (Bullish/Bearish) is derived from a **Weighted Sentiment Score** of analyzed news articles. We prioritize recent news (last 24h) with a 60% weight and historical trends (last 7 days) with a 40% weight.
+                      </p>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div className="p-3 bg-muted/50 rounded-lg">
+                        <h4 className="font-semibold flex items-center gap-2 mb-1">
+                          <Target className="h-4 w-4 text-blue-500" />
+                          Confidence Score
+                        </h4>
+                        <ul className="list-disc list-inside text-muted-foreground space-y-1">
+                          <li><strong>Data Volume:</strong> More articles (&gt;10) = Higher confidence.</li>
+                          <li><strong>Consistency:</strong> If all articles agree, confidence boosts.</li>
+                          <li><strong>Source Quality:</strong> Credible sources carry more weight.</li>
+                        </ul>
+                      </div>
+
+                      <div className="p-3 bg-muted/50 rounded-lg">
+                        <h4 className="font-semibold flex items-center gap-2 mb-1">
+                          <AlertTriangle className="h-4 w-4 text-orange-500" />
+                          Risk Level
+                        </h4>
+                        <ul className="list-disc list-inside text-muted-foreground space-y-1">
+                          <li><strong>Count Risk:</strong> High risk if under 5 articles found.</li>
+                          <li><strong>Volatility:</strong> High risk if sentiment swings wildly day-to-day.</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-muted/50 rounded-lg">
+                      <h4 className="font-semibold flex items-center gap-2 mb-1">
+                        <Zap className="h-4 w-4 text-yellow-500" />
+                        Momentum Indicator
+                      </h4>
+                      <p className="text-muted-foreground">
+                        We calculate the "Rate of Change" in sentiment. If the average sentiment score today is significantly higher than the 7-day moving average, momentum is <strong>Accelerating</strong>. If it's flattening, it's <strong>Stable</strong>.
+                      </p>
+                    </div>
+
+                    <div className="text-xs text-muted-foreground border-t pt-2 mt-2">
+                      *Note: This is an informational tool and should not be considered financial advice.
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
             </CardTitle>
             <div className="flex items-center gap-2">
               <Button
@@ -235,8 +325,11 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
               <span className="text-xl font-semibold">{Math.round(prediction.confidence * 100)}%</span>
             </div>
           </div>
-          
-          <div className="flex gap-2 flex-wrap mb-4">
+
+
+
+
+          <div className="flex gap-2 flex-wrap mb-6">
             <Badge variant={getRiskColor()}>
               Risk: {prediction.riskLevel}
             </Badge>
@@ -248,6 +341,45 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
               {prediction.source === 'ai' ? '🤖 AI' : '📊 Algorithmic'}
             </Badge>
           </div>
+
+          {/* Dual Prediction Section */}
+          {(prediction.technicalAnalysis || prediction.sentimentAnalysis) && (
+            <div className="grid md:grid-cols-2 gap-4 pt-4 border-t">
+              {/* Technical Analysis Card */}
+              <div className="p-4 rounded-lg bg-blue-500/5 border-l-4 border-l-blue-500">
+                <div className="flex items-center gap-2 mb-2">
+                  <Activity className="h-4 w-4 text-blue-500" />
+                  <h4 className="font-semibold text-sm">Technical (52-Wk)</h4>
+                </div>
+                <div className="flex items-center justify-between mb-2">
+                  <Badge variant={prediction.technicalAnalysis?.prediction === 'bullish' ? 'default' : prediction.technicalAnalysis?.prediction === 'bearish' ? 'destructive' : 'secondary'} className="text-xs">
+                    {prediction.technicalAnalysis?.prediction.toUpperCase()}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">Conf: {(prediction.technicalAnalysis?.confidence * 100).toFixed(0)}%</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {prediction.technicalAnalysis?.reasoning}
+                </p>
+              </div>
+
+              {/* Sentiment Analysis Card */}
+              <div className="p-4 rounded-lg bg-purple-500/5 border-l-4 border-l-purple-500">
+                <div className="flex items-center gap-2 mb-2">
+                  <Target className="h-4 w-4 text-purple-500" />
+                  <h4 className="font-semibold text-sm">Live Sentiment</h4>
+                </div>
+                <div className="flex items-center justify-between mb-2">
+                  <Badge className="text-xs bg-purple-500 hover:bg-purple-600">
+                    {prediction.sentimentAnalysis?.prediction.toUpperCase()}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">Conf: {(prediction.sentimentAnalysis?.confidence * 100).toFixed(0)}%</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {prediction.sentimentAnalysis?.reasoning}
+                </p>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -287,7 +419,7 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
               <div className="font-medium text-green-500">Bullish</div>
               <div className="text-xs text-muted-foreground">
                 {accuracyStats.byType.bullish.correct}/{accuracyStats.byType.bullish.total}
-                {accuracyStats.byType.bullish.total > 0 && 
+                {accuracyStats.byType.bullish.total > 0 &&
                   ` (${((accuracyStats.byType.bullish.correct / accuracyStats.byType.bullish.total) * 100).toFixed(0)}%)`
                 }
               </div>
@@ -296,7 +428,7 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
               <div className="font-medium text-red-500">Bearish</div>
               <div className="text-xs text-muted-foreground">
                 {accuracyStats.byType.bearish.correct}/{accuracyStats.byType.bearish.total}
-                {accuracyStats.byType.bearish.total > 0 && 
+                {accuracyStats.byType.bearish.total > 0 &&
                   ` (${((accuracyStats.byType.bearish.correct / accuracyStats.byType.bearish.total) * 100).toFixed(0)}%)`
                 }
               </div>
@@ -305,7 +437,7 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
               <div className="font-medium text-yellow-500">Neutral</div>
               <div className="text-xs text-muted-foreground">
                 {accuracyStats.byType.neutral.correct}/{accuracyStats.byType.neutral.total}
-                {accuracyStats.byType.neutral.total > 0 && 
+                {accuracyStats.byType.neutral.total > 0 &&
                   ` (${((accuracyStats.byType.neutral.correct / accuracyStats.byType.neutral.total) * 100).toFixed(0)}%)`
                 }
               </div>
@@ -315,82 +447,90 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
       </Card>
 
       {/* Prediction History Table */}
-      {predictionHistory.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center gap-2">
-              <Clock className="h-4 w-4" />
-              Prediction History
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Prediction</TableHead>
-                    <TableHead>Confidence</TableHead>
-                    <TableHead>Price</TableHead>
-                    <TableHead>Outcome</TableHead>
-                    <TableHead>Result</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {predictionHistory.slice(0, 10).map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="text-xs">
-                        {new Date(item.created_at).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1">
-                          {getPredictionIcon(item.prediction)}
-                          <span className="capitalize text-sm">{item.prediction}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {(item.confidence * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {item.price_at_prediction ? `$${item.price_at_prediction.toFixed(2)}` : '-'}
-                      </TableCell>
-                      <TableCell>
-                        {item.actual_outcome ? (
-                          <div className="flex items-center gap-1">
-                            {getPredictionIcon(item.actual_outcome)}
-                            <span className="capitalize text-sm">{item.actual_outcome}</span>
-                            {item.price_change_percent !== null && (
-                              <span className={`text-xs ${item.price_change_percent >= 0 ? 'text-green-500' : 'text-red-500'}`}>
-                                ({item.price_change_percent >= 0 ? '+' : ''}{item.price_change_percent.toFixed(1)}%)
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <Badge variant="outline" className="text-xs">
-                            <Clock className="h-3 w-3 mr-1" />
-                            Pending
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {item.was_accurate !== null ? (
-                          item.was_accurate ? (
-                            <CheckCircle2 className="h-5 w-5 text-green-500" />
-                          ) : (
-                            <XCircle className="h-5 w-5 text-red-500" />
-                          )
-                        ) : (
-                          <Clock className="h-5 w-5 text-muted-foreground" />
-                        )}
-                      </TableCell>
+      {
+        predictionHistory.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <Clock className="h-4 w-4" />
+                Prediction History
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Prediction</TableHead>
+                      <TableHead>Confidence</TableHead>
+                      <TableHead>Price</TableHead>
+                      <TableHead>Outcome</TableHead>
+                      <TableHead>Result</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  </TableHeader>
+                  <TableBody>
+                    {predictionHistory.slice(0, 10).map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell className="text-xs">
+                          {new Date(item.created_at).toLocaleDateString()}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            {getPredictionIcon(item.prediction)}
+                            <span className="capitalize text-sm">{item.prediction}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {(item.confidence * 100).toFixed(0)}%
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {item.price_at_prediction && typeof item.price_at_prediction === 'number'
+                            ? `${symbol.endsWith('.NS') ? '₹' : '$'}${item.price_at_prediction.toLocaleString()}`
+                            : '-'}
+                        </TableCell>
+                        <TableCell>
+                          {item.actual_outcome ? (
+                            <div className="flex items-center gap-1">
+                              {getPredictionIcon(item.actual_outcome)}
+                              <span className="capitalize text-sm">{item.actual_outcome}</span>
+                              {item.price_change_percent !== null && item.price_change_percent !== undefined && typeof item.price_change_percent === 'number' ? (
+                                <span className={`text-xs ${item.price_change_percent >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                                  ({item.price_change_percent >= 0 ? '+' : ''}{item.price_change_percent.toFixed(1)}%)
+                                </span>
+                              ) : item.price_change_percent !== null && item.price_change_percent !== undefined && typeof item.price_change_percent === 'string' ? (
+                                <span className={`text-xs ${parseFloat(item.price_change_percent) >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                                  ({parseFloat(item.price_change_percent) >= 0 ? '+' : ''}{parseFloat(item.price_change_percent).toFixed(1)}%)
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <Badge variant="outline" className="text-xs">
+                              <Clock className="h-3 w-3 mr-1" />
+                              Pending
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {item.was_accurate !== null ? (
+                            item.was_accurate ? (
+                              <CheckCircle2 className="h-5 w-5 text-green-500" />
+                            ) : (
+                              <XCircle className="h-5 w-5 text-red-500" />
+                            )
+                          ) : (
+                            <Clock className="h-5 w-5 text-muted-foreground" />
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        )
+      }
 
       {/* Outlook Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -470,6 +610,6 @@ export function SentimentPrediction({ symbol }: SentimentPredictionProps) {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </div >
   );
 }

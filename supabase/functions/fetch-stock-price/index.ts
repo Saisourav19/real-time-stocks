@@ -117,31 +117,32 @@ serve(async (req) => {
 
     let result = null;
     let metaData = {};
-    let currency = 'USD';
     let source = '';
 
-    // 1. Try Alpha Vantage if key exists
-    const alphaKey = Deno.env.get('ALPHA_VANTAGE_KEY');
-    if (alphaKey) {
-      console.log('Attempting fetch with Alpha Vantage...');
-      const alphaData = await fetchAlphaVantage(symbol, alphaKey);
-      if (alphaData && alphaData.price) {
-        result = alphaData;
-        source = 'Alpha Vantage';
-        currency = 'USD'; // AV usually returns global quote, often USD for US stocks
-        // Note: For .NS, AV might return INR, but we assume default for now or check metadata if available
-      }
+    // Determine default currency based on symbol
+    const isIndianStock = symbol.endsWith('.NS') || symbol.endsWith('.BSE');
+    let currency = isIndianStock ? 'INR' : 'USD';
+
+    // 1. Try Yahoo Finance first (Most reliable for real-time)
+    console.log('Attempting fetch with Yahoo Finance...');
+    const yahooData = await fetchYahooFinance(symbol);
+    if (yahooData) {
+      result = yahooData;
+      source = 'Yahoo Finance';
+      metaData = yahooData.meta;
+      currency = yahooData.meta.currency || (isIndianStock ? 'INR' : 'USD');
     }
 
-    // 2. Fallback to Yahoo Finance
+    // 2. Fallback to Alpha Vantage if Yahoo fails or key exists and result still null
     if (!result) {
-      console.log('Falling back to Yahoo Finance...');
-      const yahooData = await fetchYahooFinance(symbol);
-      if (yahooData) {
-        result = yahooData;
-        source = 'Yahoo Finance';
-        metaData = yahooData.meta;
-        currency = yahooData.meta.currency || 'USD';
+      const alphaKey = Deno.env.get('ALPHA_VANTAGE_KEY');
+      if (alphaKey) {
+        console.log('Falling back to Alpha Vantage...');
+        const alphaData = await fetchAlphaVantage(symbol, alphaKey);
+        if (alphaData && alphaData.price) {
+          result = alphaData;
+          source = 'Alpha Vantage';
+        }
       }
     }
 

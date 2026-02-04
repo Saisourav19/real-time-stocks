@@ -4,10 +4,12 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { StockSearch } from '@/components/stock/StockSearch';
 import { supabase } from '@/integrations/supabase/client';
 import { Search, Loader2, TrendingUp, TrendingDown, Minus, BarChart3, LineChart as LineChartIcon, Building2, AlertCircle, Brain, Target, Calendar } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, Cell, AreaChart, Area } from 'recharts';
 import { SentimentPrediction } from '@/components/stock/SentimentPrediction';
+import { isValidSymbol } from '@/constants/stocks';
 
 interface Article {
   title: string;
@@ -60,9 +62,22 @@ export default function CompanySearch() {
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
   const [showPredictions, setShowPredictions] = useState(false);
 
-  const handleSearch = async (query?: string) => {
-    const searchTerm = query || searchQuery.trim();
+  // Validate stock symbol existence against our database
+  const isValidStockSymbol = (symbol: string): boolean => {
+    return isValidSymbol(symbol);
+  };
+
+  const handleSearch = async (searchTerm: string) => {
     if (!searchTerm) return;
+    setSearchQuery(searchTerm);
+
+    // Validate stock symbol format
+    if (!isValidStockSymbol(searchTerm.toUpperCase())) {
+      setNoData(true);
+      setCompanyData(null);
+      setShowPredictions(false);
+      return;
+    }
 
     try {
       setLoading(true);
@@ -140,41 +155,22 @@ export default function CompanySearch() {
       </div>
 
       {/* Search Box */}
-      <Card className="hover-lift">
+      <Card className="hover-lift overflow-visible">
         <CardContent className="p-6">
-          <div className="flex flex-col md:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-              <Input
-                placeholder="Enter company name or ticker (e.g., AAPL, RELIANCE, TSLA)"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                className="pl-10 h-12 text-lg"
-              />
-            </div>
-            <Button 
-              onClick={() => handleSearch()} 
-              disabled={loading} 
-              size="lg"
-              className="gradient-primary text-white gap-2"
-            >
-              {loading ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <Search className="h-5 w-5" />
-              )}
-              Analyze
-            </Button>
-          </div>
-          
+          <StockSearch
+            onSearch={handleSearch}
+            value={searchQuery}
+            onChange={(val) => setSearchQuery(val)}
+            placeholder="Enter company name or ticker (e.g., AAPL, RELIANCE, TSLA)"
+          />
+
           {searchHistory.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
               <span className="text-sm text-muted-foreground">Recent:</span>
               {searchHistory.map((term) => (
-                <Badge 
-                  key={term} 
-                  variant="outline" 
+                <Badge
+                  key={term}
+                  variant="outline"
                   className="cursor-pointer hover:bg-primary hover:text-primary-foreground transition-colors"
                   onClick={() => {
                     setSearchQuery(term);
@@ -223,7 +219,7 @@ export default function CompanySearch() {
                     </div>
                   </div>
                 </div>
-                
+
                 <div className="flex items-center gap-4">
                   <div className="grid grid-cols-3 gap-6">
                     <div className="text-center">
@@ -239,7 +235,7 @@ export default function CompanySearch() {
                       <div className="text-sm text-muted-foreground">Negative</div>
                     </div>
                   </div>
-                  
+
                   {!showPredictions && (
                     <Button
                       onClick={() => setShowPredictions(true)}
@@ -251,7 +247,7 @@ export default function CompanySearch() {
                   )}
                 </div>
               </div>
-              
+
               <div className="mt-6 pt-4 border-t text-sm text-muted-foreground">
                 <Dialog>
                   <DialogTrigger asChild>
@@ -374,13 +370,13 @@ export default function CompanySearch() {
                       <Line type="monotone" dataKey="positive" stroke="#22c55e" strokeWidth={2} dot={false} name="Positive" />
                       <Line type="monotone" dataKey="neutral" stroke="#eab308" strokeWidth={2} dot={false} name="Neutral" />
                       <Line type="monotone" dataKey="negative" stroke="#ef4444" strokeWidth={2} dot={false} name="Negative" />
-                      <Area 
-                        type="monotone" 
-                        dataKey="netSentiment" 
-                        stroke="#8b5cf6" 
-                        strokeWidth={3} 
+                      <Area
+                        type="monotone"
+                        dataKey="netSentiment"
+                        stroke="#8b5cf6"
+                        strokeWidth={3}
                         fill="url(#netGradient)"
-                        name="Net Sentiment" 
+                        name="Net Sentiment"
                       />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -405,7 +401,7 @@ export default function CompanySearch() {
                   Hide
                 </Button>
               </div>
-              <SentimentPrediction symbol={companyData.company} />
+              <SentimentPrediction symbol={searchQuery.toUpperCase()} />
             </div>
           )}
 
@@ -415,16 +411,15 @@ export default function CompanySearch() {
               const net = stats.positive - stats.negative;
               const isPositive = net > 0;
               const isNegative = net < 0;
-              
+
               return (
                 <Card key={period} className="hover-lift" style={{ animationDelay: `${idx * 50}ms` }}>
                   <CardContent className="p-4 text-center">
                     <div className="text-sm text-muted-foreground mb-2">
                       {PERIOD_LABELS[period] || period}
                     </div>
-                    <div className={`text-2xl font-bold mb-1 ${
-                      isPositive ? 'text-green-500' : isNegative ? 'text-red-500' : 'text-yellow-500'
-                    }`}>
+                    <div className={`text-2xl font-bold mb-1 ${isPositive ? 'text-green-500' : isNegative ? 'text-red-500' : 'text-yellow-500'
+                      }`}>
                       {net > 0 ? '+' : ''}{net}
                     </div>
                     <div className="text-xs text-muted-foreground">
